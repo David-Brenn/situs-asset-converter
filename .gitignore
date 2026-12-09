@@ -1,0 +1,42 @@
+# --- Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# --- Local environment (created by run_windows.bat / run_mac_linux.command)
+.venv/
+venv/
+.env
+
+# --- Build output (pip wheel / PyInstaller, see build_app.md)
+build/
+dist/
+*.spec
+*.whl
+
+# --- Converter output and temp files
+*.glb.part
+.*.glb.part
+*.report.json
+out/
+output/
+
+# Large generated test inputs (recreate with tests/make_test_*.py)
+samples/heavy_*
+samples/edge/webp_textured.glb
+samples/edge/draco_flagged.glb
+samples/edge/empty.glb
+
+# --- Editors / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini

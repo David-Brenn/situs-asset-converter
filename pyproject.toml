@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "situs-asset-tool"
+version = "0.1.0"
+description = "Convert CAD (STEP/IGES) and mesh files into GLBs that run well in the Situs co-located VR app"
+requires-python = ">=3.10"
+dependencies = [
+  "cadquery-ocp>=7.8", "trimesh>=4.4", "numpy>=1.26", "scipy>=1.11", "pillow>=10.0",
+  "meshoptimizer==0.2.30a0", "fast-simplification>=0.1.7", "PySide6>=6.6",
+]
+
+[project.scripts]
+situs-assets = "situs_assets.cli:main"
+
+[project.gui-scripts]
+situs-assets-gui = "situs_assets.gui:main"
+
+[tool.setuptools]
+packages = ["situs_assets"]
