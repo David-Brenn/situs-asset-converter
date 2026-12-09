@@ -1,5 +1,7 @@
 # Situs Asset Converter
 
+**DISCLAIMER:** : This tool was written entirely with AI (Claude, Anthropic) using only a single prompt. No guaranty that this works properly for every model. Its just a small tool for the Situs Core Project and was Tested with some Step Models.
+
 Turns CAD files (STEP, IGES, BREP) and existing 3D files (GLB, glTF, OBJ, STL, PLY) into GLBs that
 load and run well in **Situs** on the VIVE Focus Vision / Focus 3. It comes as a desktop window (drag and drop) and as a
 command-line tool for batch jobs and watch folders.
