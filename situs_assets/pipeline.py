@@ -79,7 +79,7 @@ def convert_file(inp: str, out: str | None = None, settings: Settings | None = N
             model.notes.insert(0, f"CAD units: {info.source_unit_name} → m; "
                                   f"{'Z' if settings.cad_up_axis == 'z' else 'Y'}-up → Y-up")
         elif ext in DXF_EXTENSIONS:
-            log(f"Reading {os.path.basename(inp)} (2D drawing → extrude / sweep) …")
+            log(f"Reading {os.path.basename(inp)} (3D faces as they are; 2D shapes extruded / swept) …")
             model = load_dxf(inp, settings)
             rep.before = {"triangles": model.tri_count, "draw_calls": len(model.parts),
                           "materials": len({id(p.material) for p in model.parts})}

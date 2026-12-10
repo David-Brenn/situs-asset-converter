@@ -74,7 +74,7 @@ def test_dxf_2d_extrude_and_sweep(tmp_path):
     subprocess.run([sys.executable, os.path.join(HERE, "make_test_dxf.py"), p], check=True, capture_output=True)
     r = convert_file(p, str(tmp_path / "plan.glb"), Settings(), log=lambda m: None)
     assert r.status == "warning", r.error                          # always warns: 2D drawing is interpreted
-    assert any("2D DXF" in c.message for c in r.checks)
+    assert any("2D geometry" in c.message for c in r.checks)
     st = inspect_gltf(r.output_path)
     assert st.draw_calls == 3                                      # grey solids, red solids+..., blue tubes
     w, h, d = st.size_m
@@ -88,7 +88,7 @@ def test_dxf_without_geometry_fails(tmp_path):
     import ezdxf
     doc = ezdxf.new(); doc.modelspace().add_text("only text"); p = str(tmp_path / "t.dxf"); doc.saveas(p)
     r = convert_file(p, str(tmp_path / "t.glb"), Settings(), log=lambda m: None)
-    assert r.status == "error" and "no usable 2D geometry" in r.error
+    assert r.status == "error" and "no usable geometry" in r.error
 
 
 def test_dxf_self_intersecting_and_many_shapes(tmp_path):
@@ -122,3 +122,18 @@ def test_dxf_single_open_line_and_pieces(tmp_path):
     p = str(tmp_path / "two.dxf"); doc.saveas(p)
     r = convert_file(p, str(tmp_path / "two.glb"), Settings(), log=lambda m: None)
     assert r.status == "warning", r.error
+
+
+def test_dxf_3d_surfaces(tmp_path):
+    """3DFACE, MESH, POLYFACE and POLYMESH are read as surfaces; no 2D warning for a pure 3D file."""
+    p = str(tmp_path / "surf.dxf")
+    subprocess.run([sys.executable, os.path.join(HERE, "make_test_dxf3d.py"), p], check=True, capture_output=True)
+    r = convert_file(p, str(tmp_path / "surf.glb"), Settings(), log=lambda m: None)
+    assert r.status == "ok", (r.error, [c.message for c in r.checks])
+    assert not any("2D geometry" in c.message for c in r.checks)
+    st = inspect_gltf(r.output_path)
+    assert st.draw_calls == 4                      # grey faces, red mesh, green polyface, blue polymesh
+    # quad 2 + triangle 1 + cube 12 + pyramid 6 + 7x7 grid 98 triangles
+    assert st.triangles == 2 + 1 + 12 + 6 + 98
+    w, h, d = st.size_m
+    assert abs(w - 10.5) < 0.05 and abs(d - 3.5) < 0.05 and abs(st.bounds_min[1]) < 1e-6   # Z-up -> Y-up, pivot bottom

@@ -28,7 +28,7 @@ STATUS_STYLE = {
 LEVEL_HTML = {OK: ("✓", "#1f8a4c"), WARN: ("⚠", "#b7791f"), FAIL: ("✗", "#c53030")}
 COL_FILE, COL_STATUS, COL_TRIS, COL_DRAW, COL_MATS, COL_OUT = range(6)
 FILE_FILTER = ("Models (" + " ".join(f"*{e}" for e in sorted(SUPPORTED_EXTENSIONS)) + ");;"
-               "CAD (*.step *.stp *.iges *.igs *.brep);;2D drawing (*.dxf);;glTF (*.glb *.gltf);;All files (*)")
+               "CAD (*.step *.stp *.iges *.igs *.brep);;DXF (*.dxf);;glTF (*.glb *.gltf);;All files (*)")
 
 
 class Worker(QObject):
@@ -92,7 +92,7 @@ class FileTable(QTableWidget):
             p.setPen(QColor("#8a8f98"))
             f = p.font(); f.setPointSize(f.pointSize() + 2); p.setFont(f)
             p.drawText(self.viewport().rect(), Qt.AlignCenter,
-                       "Drop CAD or 3D files here\n\nSTEP · IGES · BREP · DXF (2D) · GLB · glTF · OBJ · STL · PLY")
+                       "Drop CAD or 3D files here\n\nSTEP · IGES · BREP · DXF · GLB · glTF · OBJ · STL · PLY")
 
 
 def _app_icon():
@@ -185,7 +185,7 @@ class MainWindow(QMainWindow):
         f3.addRow("Units", self.unit); f3.addRow("Up axis", self.mesh_up)
         rv.addWidget(g3)
 
-        g5 = QGroupBox("2D DXF (extrude / sweep)"); f5 = QFormLayout(g5)
+        g5 = QGroupBox("DXF (2D shapes: extrude / sweep)"); f5 = QFormLayout(g5)
         self.dxf_h = QDoubleSpinBox(); self.dxf_h.setRange(0, 100); self.dxf_h.setDecimals(3); self.dxf_h.setSuffix(" m")
         self.dxf_h.setSpecialValueText("auto")
         self.dxf_h.setToolTip("Extrusion height of closed shapes")

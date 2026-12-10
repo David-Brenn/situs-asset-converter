@@ -2,7 +2,7 @@
 
 **DISCLAIMER:** : This tool was written entirely with AI (Claude, Anthropic) using only a single prompt. No guaranty that this works properly for every model. Its just a small tool for the Situs Core Project and was Tested with some Step Models.
 
-Turns CAD files (STEP, IGES, BREP), 2D drawings (DXF) and existing 3D files (GLB, glTF, OBJ, STL, PLY) into GLBs that
+Turns CAD files (STEP, IGES, BREP), DXF drawings and existing 3D files (GLB, glTF, OBJ, STL, PLY) into GLBs that
 load and run well in **Situs** on the VIVE Focus Vision / Focus 3. It comes as a desktop window (drag and drop) and as a
 command-line tool for batch jobs and watch folders.
 
@@ -12,6 +12,9 @@ command-line tool for batch jobs and watch folders.
 * **macOS / Linux:** double-click or run `./run_mac_linux.command`.
 
 On the first start a local Python environment is created (Python 3.10+ is needed, which takes a few minutes).
+On **Windows** one package (`meshoptimizer`) has no ready-made wheel and is compiled during the first start, so the
+*Microsoft C++ Build Tools* must be installed (`winget install Microsoft.VisualStudio.2022.BuildTools --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"`).
+If Python is missing, `run_windows.bat` says so (`winget install Python.Python.3.12`).
 After that the window opens straight away. Drop files in, choose an output folder (for example the folder the Situs host serves) and press **Convert**.
 Every file shows **✓ Ready**, **⚠ Ready – see warnings** or **✗ Failed**. Click a row to see the headset check,
 what was changed, and the error message if something went wrong.
@@ -33,20 +36,24 @@ what was changed, and the error message if something went wrong.
 | Writes atomically (`.name.glb.part` → `name.glb`) | The host's folder watcher never sees half-written files |
 | **Checks the result**: triangles, draw calls, materials, texture formats/size/memory, extensions, plausible size | You can see right away if a file is headset-ready |
 
-## 2D DXF drawings
+## DXF
 
-A flat drawing has no volume, so the tool interprets it (and always reports a warning that it did):
-
-* **Closed shapes** (closed polylines, circles, ellipses, and separate lines/arcs that join up into a ring) are filled and
-  **extruded**. A shape inside another one becomes a hole (a circle in a plate gives a drilled hole).
-* **Open lines, arcs and splines** are flattened to polylines and **swept into thin round tubes** (mitred corners, flat ends).
-* Layer and entity colours are kept; white/black becomes light grey. The drawing plane becomes the floor (Y-up in the GLB).
+* **3D surfaces** are read as they are: `3DFACE`, `MESH`, `POLYFACE` and `POLYMESH` (also inside blocks). Quads and
+  polygons are triangulated, layer/entity colours are kept (one mesh per colour), Z-up becomes Y-up. Open surfaces are
+  rendered double-sided. They go through the normal pipeline (clean-up, budget, headset check).
+* **3D solids** (`3DSOLID` / `BODY`, ACIS data) cannot be read. Export STEP from your CAD program instead.
+* **2D geometry** has no volume, so it is interpreted, and the tool always reports a warning when it does that:
+  * closed shapes (closed polylines, circles, ellipses, and separate lines/arcs that join up into a ring) are filled and
+    **extruded**; a shape inside another one becomes a hole (a circle in a plate gives a drilled hole);
+  * open lines, arcs and splines are flattened to polylines and **swept into thin round tubes** (mitred corners).
+  * Extrusion height and tube radius are automatic (1 % / 0.1 % of the drawing size) or set with `--dxf-height M` and
+    `--dxf-line-radius M` (metres), or in the window under *DXF*. Dense lines and large drawings automatically get
+    fewer tube sides to fit the triangle budget.
 * The unit comes from the DXF header (`$INSUNITS`); without one, `--unit` is used, otherwise it is guessed like for meshes.
-* Extrusion height and tube radius are automatic (5 % / 0.2 % of the longest side) or set with `--dxf-height M` and
-  `--dxf-line-radius M` (metres), or in the window under *2D DXF*.
-* Not supported: 3D solids inside a DXF (ACIS data, export STEP instead), text, hatches, dimensions, images.
+* Ignored: text, hatches, dimensions, images, points.
 
 ```bash
+python -m situs_assets convert model3d.dxf
 python -m situs_assets convert plan.dxf --dxf-height 2.5 --dxf-line-radius 0.01
 ```
 
@@ -90,6 +97,7 @@ different numbers, change them there.
   different tessellations are not detected, so fix those in CAD.
 * GLBs compressed with Draco, meshopt or KTX2 cannot be read. Decompress them first:
   `npx @gltf-transform/cli copy in.glb out.glb`. WebP textures are fine; they get converted.
+* DXF `3DSOLID` / `BODY` objects (ACIS data) cannot be read; export STEP instead. 2D DXF content is interpreted (extruded / swept), see *DXF*.
 * FBX is not supported (export GLB or OBJ from Blender).
 * Merging by material removes the part hierarchy. Use `--no-merge` (or untick it in the window) when parts must stay
   separate objects, at the cost of more draw calls.
@@ -99,7 +107,7 @@ different numbers, change them there.
 
 ```
 situs_assets/
-  dxf_import.py    2D DXF → extruded shapes + swept tubes (ezdxf, shapely)
+  dxf_import.py    DXF → 3D faces/meshes as they are; 2D shapes extruded, lines swept (ezdxf, shapely)
   cad_import.py    STEP/IGES/BREP → tessellated GLB (Open CASCADE XCAF + RWGltf writer, unit/axis conversion)
   model.py         loads meshes into world-space parts with simple PBR materials (via trimesh)
   optimize.py      colours, clean-up, merge by material, budget decimation, normals, textures

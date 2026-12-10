@@ -8,6 +8,7 @@ python -m venv .venv && . .venv/bin/activate      # Windows: .venv\Scripts\activ
 pip install -r requirements.txt pyinstaller
 pyinstaller --name "Situs Asset Converter" --windowed --noconfirm \
   --collect-all OCP --collect-all meshoptimizer --collect-all fast_simplification \
+  --collect-all shapely --collect-all mapbox_earcut --collect-all ezdxf \
   --collect-data trimesh situs_assets/__main__.py
 ```
 

@@ -1,6 +1,9 @@
-"""2D DXF drawings -> 3D parts.
+"""DXF -> 3D parts.
 
-A 2D drawing has no volume, so it is interpreted:
+3D surface entities (3DFACE, MESH, POLYFACE, POLYMESH) are read as they are (triangulated, per colour).
+3DSOLID / BODY (ACIS) cannot be read.
+
+2D geometry has no volume, so it is interpreted:
   * closed outlines (closed polylines, circles, ellipses, and lines/arcs that join up into a ring)
     are filled and extruded; outlines inside other outlines become holes;
   * open lines/arcs/splines are swept into thin round tubes (curves are flattened to polylines).
@@ -17,7 +20,8 @@ from .model import LoadError, Material, Model, Part
 
 DXF_EXTENSIONS = {".dxf"}
 
-DXF_WARNING = "This is a 2D DXF: lines are interpreted (closed shapes are extruded, open lines become tubes)"
+DXF_WARNING = "This DXF has 2D geometry: lines are interpreted (closed shapes are extruded, open lines become tubes)"
+_SURFACE_TYPES = {"3DFACE", "MESH"}
 
 # $INSUNITS code -> metres per unit
 _INSUNITS = {1: 0.0254, 2: 0.3048, 4: 0.001, 5: 0.01, 6: 1.0, 3: 1609.344, 7: 1000.0,
@@ -53,12 +57,13 @@ def _entity_rgb(e, doc):
     return (r / 255, g / 255, b / 255)
 
 
-def _entity_paths(msp, doc, notes):
+def _entity_paths(msp, doc, skipped):
     """Yield (path, rgb, layer) for each drawable entity as an ezdxf Path (curves not yet flattened)."""
     from ezdxf import path as dpath
-    skipped = {}
     for e in msp.query("*"):
         t = e.dxftype()
+        if t in _SURFACE_TYPES or _is_surface_polyline(e):
+            continue                      # handled by _entity_surfaces
         if t in _SKIP_TYPES:
             skipped[t] = skipped.get(t, 0) + 1
             continue
@@ -77,12 +82,75 @@ def _entity_paths(msp, doc, notes):
                 yield p, _entity_rgb(e, doc), e.dxf.layer
         except Exception:
             skipped[t] = skipped.get(t, 0) + 1
-    if skipped:
-        notes.append("Ignored DXF entities: " + ", ".join(f"{k} ×{v}" for k, v in sorted(skipped.items())))
 
 
 def _can_path(e) -> bool:
     return e.dxftype() in {"LINE", "LWPOLYLINE", "POLYLINE", "CIRCLE", "ARC", "ELLIPSE", "SPLINE"}
+
+
+def _is_surface_polyline(e) -> bool:
+    return e.dxftype() == "POLYLINE" and (e.is_poly_face_mesh or e.is_polygon_mesh)
+
+
+def _fan(faces) -> list:
+    """Triangulate polygons (index tuples) as fans; drops degenerate faces."""
+    out = []
+    for f in faces:
+        f = list(f)
+        for i in range(1, len(f) - 1):
+            out.append((f[0], f[i], f[i + 1]))
+    return out
+
+
+def _surface_of(e):
+    """(vertices (N,3), triangles [(a,b,c)...]) for one surface entity, or None."""
+    from ezdxf.render import MeshBuilder
+    t = e.dxftype()
+    if t == "3DFACE":
+        v = [tuple(x) for x in e.wcs_vertices(close=False)]
+        if len(v) == 4 and v[3] == v[2]:
+            v = v[:3]
+        if len(v) < 3:
+            return None
+        return np.array(v, float), _fan([range(len(v))])
+    if t == "MESH":
+        mb = MeshBuilder.from_mesh(e)
+        if not mb.vertices or not mb.faces:
+            return None
+        return np.array([tuple(x) for x in mb.vertices], float), _fan(mb.faces)
+    if t == "POLYLINE" and e.is_poly_face_mesh:
+        mb = MeshBuilder.from_polyface(e)
+        if not mb.vertices or not mb.faces:
+            return None
+        return np.array([tuple(x) for x in mb.vertices], float), _fan(mb.faces)
+    if t == "POLYLINE" and e.is_polygon_mesh:
+        m, n = int(e.dxf.m_count), int(e.dxf.n_count)
+        pts = np.array([tuple(v.dxf.location) for v in e.vertices], float)
+        if m < 2 or n < 2 or len(pts) != m * n:
+            return None
+        mi, ni = m if e.is_m_closed else m - 1, n if e.is_n_closed else n - 1
+        quads = [(i * n + j, i * n + (j + 1) % n, ((i + 1) % m) * n + (j + 1) % n, ((i + 1) % m) * n + j)
+                 for i in range(mi) for j in range(ni)]
+        return pts, _fan(quads)
+    return None
+
+
+def _entity_surfaces(msp, doc, depth=0, inherit=None):
+    """Yield (vertices, triangles, rgb) for 3DFACE / MESH / POLYFACE / POLYMESH (also inside blocks)."""
+    for e in msp.query("3DFACE MESH POLYLINE INSERT") if hasattr(msp, "query") else msp:
+        t = e.dxftype()
+        try:
+            if t == "INSERT":
+                if depth < 3:
+                    yield from _entity_surfaces(list(e.virtual_entities()), doc, depth + 1,
+                                                _entity_rgb(e, doc) or inherit)
+                continue
+            if t in _SURFACE_TYPES or _is_surface_polyline(e):
+                r = _surface_of(e)
+                if r is not None and len(r[1]):
+                    yield r[0], r[1], _entity_rgb(e, doc) or inherit
+        except Exception:
+            continue
 
 
 def _flatten(path, dist):
@@ -200,7 +268,6 @@ def load_dxf(path: str, settings, name: str | None = None) -> Model:
         raise LoadError(f"Could not read DXF file: {e}") from e
 
     model = Model(name=name or os.path.splitext(os.path.basename(path))[0], source_kind="mesh")
-    model.warnings.append(DXF_WARNING)
 
     # ---- unit
     if settings.mesh_unit != "auto":
@@ -212,19 +279,38 @@ def load_dxf(path: str, settings, name: str | None = None) -> Model:
         unit_src = "file header" if unit_scale else None
 
     msp = doc.modelspace()
-    raw = list(_entity_paths(msp, doc, model.notes))
-    if not raw:
-        raise LoadError("The DXF contains no usable 2D geometry (lines, polylines, arcs, circles, splines)")
+    skipped: dict = {}
+    raw = list(_entity_paths(msp, doc, skipped))
+    surfaces = list(_entity_surfaces(msp, doc))
+    if skipped:
+        model.notes.append("Ignored DXF entities: " + ", ".join(f"{k} ×{v}" for k, v in sorted(skipped.items())))
+    if not raw and not surfaces:
+        n_solid = skipped.get("3DSOLID", 0) + skipped.get("BODY", 0)
+        if n_solid:
+            raise LoadError(f"The DXF only contains {n_solid} 3D solid(s) (ACIS data), which cannot be read. "
+                            "Export STEP from your CAD program instead, or export meshes / 3D faces to DXF")
+        raise LoadError("The DXF contains no usable geometry (3D faces, meshes, lines, polylines, arcs, "
+                        "circles, splines)")
+    if raw:
+        model.warnings.append(DXF_WARNING)
 
-    # ---- flatten curves; tolerance from the drawing size
-    allpts = np.vstack([np.array([np.array(v)[:2] for v in (p.control_vertices() if len(p) else [])] or [[0, 0]])
-                        for p, _, _ in raw])
-    extent = float(np.ptp(allpts, axis=0).max()) or 1.0
-    if len(allpts) > 100:       # stray entities far from the drawing must not drive the automatic sizes
-        lo_p, hi_p = np.percentile(allpts, [1, 99], axis=0)
-        extent_main = float(np.ptp(np.vstack([lo_p, hi_p]), axis=0).max()) or extent
-    else:
-        extent_main = extent
+    # ---- sizes: drawing extent (stray far-away entities must not drive the automatic sizes)
+    def _robust(pts3):
+        full = float(np.ptp(pts3, axis=0).max()) or 1.0
+        if len(pts3) > 100:
+            lo_p, hi_p = np.percentile(pts3, [1, 99], axis=0)
+            return full, (float(np.ptp(np.vstack([lo_p, hi_p]), axis=0).max()) or full)
+        return full, full
+
+    extent = extent_main = 1.0
+    if raw:
+        allpts = np.vstack([np.array([np.array(v)[:2] for v in (p.control_vertices() if len(p) else [])] or [[0, 0]])
+                            for p, _, _ in raw])
+        extent, extent_main = _robust(allpts)
+    if surfaces:
+        sv = np.vstack([v for v, _, _ in surfaces])
+        e3, m3 = _robust(sv)
+        extent, extent_main = max(extent, e3) if raw else e3, max(extent_main, m3) if raw else m3
     flat_dist = extent / 2000.0
 
     # group by colour (None = default grey)
@@ -234,7 +320,7 @@ def load_dxf(path: str, settings, name: str | None = None) -> Model:
         if len(pts) < 2:
             continue
         by_color.setdefault(rgb, []).append((pts, bool(p.is_closed) or np.linalg.norm(pts[0] - pts[-1]) < flat_dist * 0.01))
-    if not by_color:
+    if raw and not by_color and not surfaces:
         raise LoadError("The DXF contains no usable 2D geometry")
 
     # ---- unit fallback (no header, no setting): guess from size like for meshes
@@ -252,9 +338,10 @@ def load_dxf(path: str, settings, name: str | None = None) -> Model:
     height_m = settings.dxf_extrude_m or float(np.clip(extent_m * 0.01, 0.01, 1.0))
     radius_m = settings.dxf_line_radius_m or float(np.clip(extent_m * 0.001, 0.003, 0.03))
     height, radius = height_m / unit_scale, radius_m / unit_scale   # in drawing units
-    model.notes.append(f"Closed shapes extruded {height_m * 1000:.0f} mm; open lines swept as tubes of "
-                       f"{radius_m * 2000:.1f} mm diameter"
-                       + ("" if settings.dxf_extrude_m else " (automatic, set in options)"))
+    if by_color:
+        model.notes.append(f"Closed shapes extruded {height_m * 1000:.0f} mm; open lines swept as tubes of "
+                           f"{radius_m * 2000:.1f} mm diameter"
+                           + ("" if settings.dxf_extrude_m else " (automatic, set in options)"))
 
     # thin out dense polylines (survey / spline data) and pick the tube cross-section so the tube
     # geometry fits the triangle budget: 8 -> 6 -> 4 sides (thin lines look the same)
@@ -352,9 +439,34 @@ def load_dxf(path: str, settings, name: str | None = None) -> Model:
         if tv:
             V, F = np.vstack(tv), np.vstack(tf)
             model.parts.append(Part(name=f"lines_{mat.name}", positions=V, faces=F, material=mat, closed=True))
+    if by_color:
+        model.notes.append(f"Built {n_ext} extruded shape(s) and {n_tube} tube(s)")
+
+    # ---- 3D surfaces: used as they are, one part per colour (open surfaces -> double-sided)
+    if surfaces:
+        groups: dict = {}
+        for v, f, rgb in surfaces:
+            groups.setdefault(rgb, []).append((v, np.asarray(f, np.int64)))
+        n_tri = 0
+        for rgb, items in groups.items():
+            if rgb is None:
+                mat = Material(name="DXF_Surface", base_color=(*_srgb_to_linear((0.72, 0.74, 0.77)), 1.0),
+                               metallic=settings.default_metallic, roughness=settings.default_roughness,
+                               double_sided=True)
+            else:
+                mat = Material(name="DXF_Surface_%02X%02X%02X" % tuple(int(round(c * 255)) for c in rgb),
+                               base_color=(*_srgb_to_linear(rgb), 1.0), metallic=settings.default_metallic,
+                               roughness=settings.default_roughness, double_sided=True)
+            off, vs, fs = 0, [], []
+            for v, f in items:
+                vs.append(v); fs.append(f + off); off += len(v)
+            F = np.vstack(fs)
+            n_tri += len(F)
+            model.parts.append(Part(name=f"surface_{mat.name}", positions=np.vstack(vs), faces=F, material=mat))
+        model.notes.append(f"Read {n_tri:,} triangle(s) from {len(surfaces)} 3D face/mesh entit"
+                           + ("y" if len(surfaces) == 1 else "ies"))
     if not model.parts:
         raise LoadError("Nothing could be built from the DXF geometry")
-    model.notes.append(f"Built {n_ext} extruded shape(s) and {n_tube} tube(s)")
     if n_failed:
         model.notes.append(f"{n_failed} shape(s) could not be triangulated and were skipped")
 
