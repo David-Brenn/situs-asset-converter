@@ -41,6 +41,8 @@ class Settings:
     fit_size_m: float = 0.0               # >0: scale so the longest side has this size
     color_mode: str = "keep"              # keep | auto (palette per part) | mono
     crease_angle_deg: float = 40.0        # hard edges above this angle after re-meshing
+    dxf_extrude_m: float = 0.0            # 2D DXF: extrusion height of closed shapes in m (0 = auto)
+    dxf_line_radius_m: float = 0.0        # 2D DXF: tube radius of open lines in m (0 = auto)
     default_roughness: float = 0.6
     default_metallic: float = 0.0
     write_report: bool = False            # write <name>.report.json next to the GLB

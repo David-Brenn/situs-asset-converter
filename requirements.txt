@@ -6,3 +6,6 @@ pillow>=10.0
 meshoptimizer==0.2.30a0    # bundles the meshoptimizer C library; pinned because we call its C API
 fast-simplification>=0.1.7
 PySide6>=6.6
+ezdxf>=1.3                 # DXF reading (2D drawings)
+shapely>=2.0               # joining lines into outlines, holes
+mapbox-earcut>=1.0         # polygon triangulation for extrusion

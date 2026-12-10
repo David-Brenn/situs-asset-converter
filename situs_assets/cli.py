@@ -37,6 +37,8 @@ def _add_settings_args(p: argparse.ArgumentParser):
     c.add_argument("--quality", choices=["coarse", "medium", "fine"], help="CAD tessellation quality (default medium)")
     c.add_argument("--cad-up", choices=["z", "y"], help="CAD up axis (default z)")
     c.add_argument("--mesh-up", choices=["auto", "y", "z"], help="up axis of GLB/OBJ/STL inputs (default auto)")
+    c.add_argument("--dxf-height", type=float, metavar="M", help="2D DXF: extrusion height of closed shapes in metres (default auto)")
+    c.add_argument("--dxf-line-radius", type=float, metavar="M", help="2D DXF: tube radius of open lines in metres (default auto)")
     c.add_argument("--unit", choices=["auto", "m", "cm", "mm", "in", "ft"], help="unit of GLB/OBJ/STL inputs (default auto)")
 
 
@@ -59,6 +61,8 @@ def settings_from_args(a) -> Settings:
     if a.cad_up: s.cad_up_axis = a.cad_up
     if a.mesh_up: s.mesh_up_axis = a.mesh_up
     if a.unit: s.mesh_unit = a.unit
+    if a.dxf_height: s.dxf_extrude_m = a.dxf_height
+    if a.dxf_line_radius: s.dxf_line_radius_m = a.dxf_line_radius
     return s
 
 

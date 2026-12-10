@@ -67,3 +67,58 @@ def test_broken_input(tmp_path):
     r = convert_file(str(bad), str(tmp_path / "bad.glb"), log=lambda m: None)
     assert r.status == "error" and r.error
     assert not (tmp_path / "bad.glb").exists()
+
+
+def test_dxf_2d_extrude_and_sweep(tmp_path):
+    p = str(tmp_path / "plan.dxf")
+    subprocess.run([sys.executable, os.path.join(HERE, "make_test_dxf.py"), p], check=True, capture_output=True)
+    r = convert_file(p, str(tmp_path / "plan.glb"), Settings(), log=lambda m: None)
+    assert r.status == "warning", r.error                          # always warns: 2D drawing is interpreted
+    assert any("2D DXF" in c.message for c in r.checks)
+    st = inspect_gltf(r.output_path)
+    assert st.draw_calls == 3                                      # grey solids, red solids+..., blue tubes
+    w, h, d = st.size_m
+    assert abs(w - 0.7) < 0.02 and h < 0.1                         # mm -> m, drawing plane = floor
+    assert abs(st.bounds_min[1]) < 1e-6
+    r2 = convert_file(p, str(tmp_path / "plan2.glb"), Settings(dxf_extrude_m=0.2), log=lambda m: None)
+    assert abs(inspect_gltf(r2.output_path).size_m[1] - 0.2) < 0.01  # explicit extrusion height
+
+
+def test_dxf_without_geometry_fails(tmp_path):
+    import ezdxf
+    doc = ezdxf.new(); doc.modelspace().add_text("only text"); p = str(tmp_path / "t.dxf"); doc.saveas(p)
+    r = convert_file(p, str(tmp_path / "t.glb"), Settings(), log=lambda m: None)
+    assert r.status == "error" and "no usable 2D geometry" in r.error
+
+
+def test_dxf_self_intersecting_and_many_shapes(tmp_path):
+    """Real-world DXFs: bow-tie (self-intersecting) outlines must not crash; thousands of shapes must stay fast."""
+    import time
+    import ezdxf
+    doc = ezdxf.new(); doc.header["$INSUNITS"] = 6; msp = doc.modelspace()
+    msp.add_lwpolyline([(0, 0), (2, 2), (2, 0), (0, 2)], close=True)          # bow-tie -> two triangles
+    msp.add_lwpolyline([(5, 0), (9, 0), (9, 4), (5, 4)], close=True)          # plate ...
+    msp.add_lwpolyline([(6, 1), (8, 1), (8, 3), (6, 3)], close=True)          # ... with a hole
+    for i in range(3000):                                                     # many small squares
+        x, y = 12 + (i % 60) * 0.5, (i // 60) * 0.5
+        msp.add_lwpolyline([(x, y), (x + .3, y), (x + .3, y + .3), (x, y + .3)], close=True)
+    p = str(tmp_path / "bad.dxf"); doc.saveas(p)
+    t0 = time.time()
+    r = convert_file(p, str(tmp_path / "bad.glb"), Settings(), log=lambda m: None)
+    assert r.status == "warning", r.error
+    assert time.time() - t0 < 60
+
+
+def test_dxf_single_open_line_and_pieces(tmp_path):
+    """Regression: shapely's linemerge rejects a single LineString (a drawing with one open line)."""
+    import ezdxf
+    doc = ezdxf.new(); doc.header["$INSUNITS"] = 6
+    doc.modelspace().add_line((0, 0), (1, 0.01))
+    p = str(tmp_path / "one.dxf"); doc.saveas(p)
+    r = convert_file(p, str(tmp_path / "one.glb"), Settings(), log=lambda m: None)
+    assert r.status == "warning", r.error
+    doc = ezdxf.new(); doc.header["$INSUNITS"] = 6; m = doc.modelspace()
+    m.add_line((0, 0), (1, 0)); m.add_line((1, 0), (1, 1)); m.add_line((5, 5), (6, 5))   # chain + loose line
+    p = str(tmp_path / "two.dxf"); doc.saveas(p)
+    r = convert_file(p, str(tmp_path / "two.glb"), Settings(), log=lambda m: None)
+    assert r.status == "warning", r.error

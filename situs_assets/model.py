@@ -68,6 +68,7 @@ class Model:
     name: str
     parts: list = field(default_factory=list)
     notes: list = field(default_factory=list)
+    warnings: list = field(default_factory=list)   # shown as warnings in the report
     source_kind: str = "mesh"           # "cad" | "mesh"
 
     @property

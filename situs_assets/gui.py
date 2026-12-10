@@ -28,7 +28,7 @@ STATUS_STYLE = {
 LEVEL_HTML = {OK: ("✓", "#1f8a4c"), WARN: ("⚠", "#b7791f"), FAIL: ("✗", "#c53030")}
 COL_FILE, COL_STATUS, COL_TRIS, COL_DRAW, COL_MATS, COL_OUT = range(6)
 FILE_FILTER = ("Models (" + " ".join(f"*{e}" for e in sorted(SUPPORTED_EXTENSIONS)) + ");;"
-               "CAD (*.step *.stp *.iges *.igs *.brep);;glTF (*.glb *.gltf);;All files (*)")
+               "CAD (*.step *.stp *.iges *.igs *.brep);;2D drawing (*.dxf);;glTF (*.glb *.gltf);;All files (*)")
 
 
 class Worker(QObject):
@@ -92,7 +92,7 @@ class FileTable(QTableWidget):
             p.setPen(QColor("#8a8f98"))
             f = p.font(); f.setPointSize(f.pointSize() + 2); p.setFont(f)
             p.drawText(self.viewport().rect(), Qt.AlignCenter,
-                       "Drop CAD or 3D files here\n\nSTEP · IGES · BREP · GLB · glTF · OBJ · STL · PLY")
+                       "Drop CAD or 3D files here\n\nSTEP · IGES · BREP · DXF (2D) · GLB · glTF · OBJ · STL · PLY")
 
 
 def _app_icon():
@@ -185,6 +185,16 @@ class MainWindow(QMainWindow):
         f3.addRow("Units", self.unit); f3.addRow("Up axis", self.mesh_up)
         rv.addWidget(g3)
 
+        g5 = QGroupBox("2D DXF (extrude / sweep)"); f5 = QFormLayout(g5)
+        self.dxf_h = QDoubleSpinBox(); self.dxf_h.setRange(0, 100); self.dxf_h.setDecimals(3); self.dxf_h.setSuffix(" m")
+        self.dxf_h.setSpecialValueText("auto")
+        self.dxf_h.setToolTip("Extrusion height of closed shapes")
+        self.dxf_r = QDoubleSpinBox(); self.dxf_r.setRange(0, 10); self.dxf_r.setDecimals(4); self.dxf_r.setSuffix(" m")
+        self.dxf_r.setSpecialValueText("auto")
+        self.dxf_r.setToolTip("Tube radius of open lines")
+        f5.addRow("Extrusion height", self.dxf_h); f5.addRow("Line tube radius", self.dxf_r)
+        rv.addWidget(g5)
+
         g4 = QGroupBox("Output"); v4 = QVBoxLayout(g4)
         self.same_dir = QCheckBox("Next to the input file")
         self.same_dir.toggled.connect(lambda on: (self.out_dir.setEnabled(not on), self.b_out.setEnabled(not on)))
@@ -229,6 +239,7 @@ class MainWindow(QMainWindow):
         self.colors.setCurrentIndex(int(qs.value("colors", 0)))
         self.unit.setCurrentText(qs.value("unit", "auto"))
         self.mesh_up.setCurrentText(qs.value("mesh_up", "auto"))
+        self.dxf_h.setValue(float(qs.value("dxf_h", 0.0))); self.dxf_r.setValue(float(qs.value("dxf_r", 0.0)))
         self.same_dir.setChecked(qs.value("same_dir", True, type=bool))
         self.out_dir.setText(qs.value("out_dir", ""))
         self.out_dir.setEnabled(not self.same_dir.isChecked()); self.b_out.setEnabled(not self.same_dir.isChecked())
@@ -245,7 +256,8 @@ class MainWindow(QMainWindow):
         qs.setValue("pivot", s.pivot_bottom_center); qs.setValue("fit", s.fit_size_m)
         qs.setValue("quality", s.tessellation); qs.setValue("cad_up", self.cad_up.currentIndex())
         qs.setValue("colors", self.colors.currentIndex()); qs.setValue("unit", s.mesh_unit)
-        qs.setValue("mesh_up", s.mesh_up_axis); qs.setValue("same_dir", self.same_dir.isChecked())
+        qs.setValue("mesh_up", s.mesh_up_axis); qs.setValue("dxf_h", s.dxf_extrude_m)
+        qs.setValue("dxf_r", s.dxf_line_radius_m); qs.setValue("same_dir", self.same_dir.isChecked())
         qs.setValue("out_dir", self.out_dir.text()); qs.setValue("write_report", s.write_report)
         qs.setValue("preset", self.preset.currentText())
 
@@ -262,6 +274,8 @@ class MainWindow(QMainWindow):
         s.color_mode = ["keep", "auto", "mono"][self.colors.currentIndex()]
         s.mesh_unit = self.unit.currentText()
         s.mesh_up_axis = self.mesh_up.currentText()
+        s.dxf_extrude_m = self.dxf_h.value()
+        s.dxf_line_radius_m = self.dxf_r.value()
         s.write_report = self.write_report.isChecked()
         return s
 

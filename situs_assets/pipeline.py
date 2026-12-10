@@ -8,11 +8,12 @@ import traceback
 from .cad_import import CAD_EXTENSIONS, CadImportError, import_cad_to_glb
 from .gltf_inspect import GltfParseError, inspect_gltf
 from .model import MESH_EXTENSIONS, LoadError, load_mesh_scene
-from .report import FAIL, OK, WARN, Report, check_stats, overall
+from .dxf_import import DXF_EXTENSIONS, load_dxf
+from .report import FAIL, OK, WARN, Check, Report, check_stats, overall
 from .settings import UNIT_SCALE, Settings
 from . import optimize as opt
 
-SUPPORTED_EXTENSIONS = CAD_EXTENSIONS | MESH_EXTENSIONS
+SUPPORTED_EXTENSIONS = CAD_EXTENSIONS | MESH_EXTENSIONS | DXF_EXTENSIONS
 
 
 def default_output_path(inp: str, out_dir: str | None) -> str:
@@ -77,6 +78,11 @@ def convert_file(inp: str, out: str | None = None, settings: Settings | None = N
                                     name=os.path.splitext(os.path.basename(inp))[0])
             model.notes.insert(0, f"CAD units: {info.source_unit_name} → m; "
                                   f"{'Z' if settings.cad_up_axis == 'z' else 'Y'}-up → Y-up")
+        elif ext in DXF_EXTENSIONS:
+            log(f"Reading {os.path.basename(inp)} (2D drawing → extrude / sweep) …")
+            model = load_dxf(inp, settings)
+            rep.before = {"triangles": model.tri_count, "draw_calls": len(model.parts),
+                          "materials": len({id(p.material) for p in model.parts})}
         else:
             if ext in (".glb", ".gltf"):
                 st = inspect_gltf(inp)
@@ -161,7 +167,7 @@ def convert_file(inp: str, out: str | None = None, settings: Settings | None = N
         # ---- 9. verify the result
         st = inspect_gltf(out)
         rep.after = st.to_dict()
-        rep.checks = check_stats(st, settings.limits)
+        rep.checks = [Check(WARN, w) for w in model.warnings] + check_stats(st, settings.limits)
         rep.notes = notes
         rep.status = overall(rep.checks)
         if settings.write_report:

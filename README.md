@@ -2,7 +2,7 @@
 
 **DISCLAIMER:** : This tool was written entirely with AI (Claude, Anthropic) using only a single prompt. No guaranty that this works properly for every model. Its just a small tool for the Situs Core Project and was Tested with some Step Models.
 
-Turns CAD files (STEP, IGES, BREP) and existing 3D files (GLB, glTF, OBJ, STL, PLY) into GLBs that
+Turns CAD files (STEP, IGES, BREP), 2D drawings (DXF) and existing 3D files (GLB, glTF, OBJ, STL, PLY) into GLBs that
 load and run well in **Situs** on the VIVE Focus Vision / Focus 3. It comes as a desktop window (drag and drop) and as a
 command-line tool for batch jobs and watch folders.
 
@@ -32,6 +32,23 @@ what was changed, and the error message if something went wrong.
 | Moves the pivot to the bottom centre (optional) and fits to a target size (optional) | Same thing Situs does on load |
 | Writes atomically (`.name.glb.part` → `name.glb`) | The host's folder watcher never sees half-written files |
 | **Checks the result**: triangles, draw calls, materials, texture formats/size/memory, extensions, plausible size | You can see right away if a file is headset-ready |
+
+## 2D DXF drawings
+
+A flat drawing has no volume, so the tool interprets it (and always reports a warning that it did):
+
+* **Closed shapes** (closed polylines, circles, ellipses, and separate lines/arcs that join up into a ring) are filled and
+  **extruded**. A shape inside another one becomes a hole (a circle in a plate gives a drilled hole).
+* **Open lines, arcs and splines** are flattened to polylines and **swept into thin round tubes** (mitred corners, flat ends).
+* Layer and entity colours are kept; white/black becomes light grey. The drawing plane becomes the floor (Y-up in the GLB).
+* The unit comes from the DXF header (`$INSUNITS`); without one, `--unit` is used, otherwise it is guessed like for meshes.
+* Extrusion height and tube radius are automatic (5 % / 0.2 % of the longest side) or set with `--dxf-height M` and
+  `--dxf-line-radius M` (metres), or in the window under *2D DXF*.
+* Not supported: 3D solids inside a DXF (ACIS data, export STEP instead), text, hatches, dimensions, images.
+
+```bash
+python -m situs_assets convert plan.dxf --dxf-height 2.5 --dxf-line-radius 0.01
+```
 
 ## Command line
 
@@ -82,6 +99,7 @@ different numbers, change them there.
 
 ```
 situs_assets/
+  dxf_import.py    2D DXF → extruded shapes + swept tubes (ezdxf, shapely)
   cad_import.py    STEP/IGES/BREP → tessellated GLB (Open CASCADE XCAF + RWGltf writer, unit/axis conversion)
   model.py         loads meshes into world-space parts with simple PBR materials (via trimesh)
   optimize.py      colours, clean-up, merge by material, budget decimation, normals, textures
